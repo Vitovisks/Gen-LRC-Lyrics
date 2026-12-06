@@ -1,66 +1,57 @@
-# Gen LRC Lyrics v1.2.0
+# Gen LRC Lyrics v1.3.0
+
+## Novidades
+
+### Gerenciador de Arquivos LRC
+- Novo gerenciador integrado ao WACUP.
+- Listagem de arquivos `.lrc` da pasta da música atual.
+- Opção para incluir subpastas.
+- Criação, renomeação e exclusão de arquivos LRC.
+
+### Editor de Letras
+- Novo editor de arquivos LRC integrado ao WACUP.
+- Edição livre do conteúdo das letras.
+- Sistema de recuperação de alterações não salvas.
+
+### Validador LRC
+- Novo validador integrado ao WACUP.
+- Identificação de erros, avisos e informações.
+- Detecção de timestamps inválidos, duplicados e fora de ordem.
+
+## Observações
+- A edição de letras incorporadas diretamente nos arquivos de áudio ainda não está disponível.
+- A compatibilidade com a leitura de letras incorporadas das versões anteriores foi mantida.
+
+---
+
+**Gen LRC Lyrics v1.3.0**  
+Desenvolvido por Vitin.
+
+# Gen LRC Lyrics v1.3.0
 
 ## What's New
 
-### Visual Customization
-- Added font family customization.
-- Added adjustable font size.
-- Added customizable background color.
-- Added customizable current lyric color.
-- Added customizable inactive lyrics color.
-- Added adjustable line spacing.
-- Added lyric alignment options: Left, Center and Right.
+### LRC File Manager
+- New file manager integrated into WACUP.
+- Lists `.lrc` files from the current song's folder.
+- Option to include subfolders.
+- Create, rename, and delete LRC files.
 
-### Configuration Window
-- Redesigned the configuration window with WACUP visual integration.
-- Added **Apply**, **Cancel** and **Restore Defaults** buttons.
-- Configuration changes are applied only after clicking Apply.
-- Improved the overall configuration experience.
+### Lyrics Editor
+- New LRC file editor integrated into WACUP.
+- Free editing of lyric contents.
+- Unsaved changes recovery system.
 
-### Improvements
-- Improved settings persistence.
-- Improved integration with the WACUP interface.
-- Preserved the existing synchronized lyrics functionality.
+### LRC Validator
+- New validator integrated into WACUP.
+- Identifies errors, warnings, and information.
+- Detects invalid, duplicate, and out-of-order timestamps.
 
-### Compatibility
-- Maintains compatibility with the existing Gen LRC Lyrics settings.
-- Existing v1.1.0 functionality remains available.
+## Notes
+- Editing lyrics embedded directly in audio files is not yet available.
+- Existing support for reading embedded lyrics from previous versions has been maintained.
 
 ---
 
-**Thank you for using Gen LRC Lyrics!**
-
-
-
-
-# Gen LRC Lyrics v1.2.0 PT-BR
-
-## O que há de novo
-
-### Personalização Visual
-- Adicionada personalização da família de fontes.
-- Adicionado ajuste de tamanho da fonte.
-- Adicionada cor de fundo personalizável.
-- Adicionada cor personalizável para a letra atual.
-- Adicionada cor personalizável para as letras inativas.
-- Adicionado ajuste de espaçamento entre linhas.
-- Adicionadas opções de alinhamento da letra: Esquerda, Centro e Direita.
-
-### Janela de Configuração
-- Janela de configuração redesenhada com integração visual ao WACUP.
-- Adicionados os botões **Aplicar**, **Cancelar** e **Restaurar Padrões**.
-- As alterações nas configurações só são aplicadas após clicar em "Aplicar".
-- Experiência geral de configuração aprimorada.
-
-### Melhorias
-- Melhorada a persistência das configurações.
-- Melhorada a integração com a interface do WACUP.
-- Mantida a funcionalidade existente de letras sincronizadas.
-
-### Compatibilidade
-- Mantém a compatibilidade com as configurações existentes do Gen LRC Lyrics.
-- A funcionalidade presente na versão 1.1.0 continua disponível.
-
----
-
-**Obrigado por usar o Gen LRC Lyrics!**
+**Gen LRC Lyrics v1.3.0**  
+Developed by Vitin.
