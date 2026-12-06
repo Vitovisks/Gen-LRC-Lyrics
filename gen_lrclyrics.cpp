@@ -1,4 +1,4 @@
-// gen_lrclyrics.cpp  (v1.2.0)
+// gen_lrclyrics.cpp  (v1.2.0 - base modular para a 1.3.0)
 // Plugin geral (gen_*.dll) para WACUP / Winamp 5.x - 32 bits (x86)
 //
 // A janela de letras e integrada ao sistema de janelas do WACUP via
@@ -44,6 +44,11 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include "lrc_common.h"
+#include "lrc_manager.h"
+#include "lrc_editor.h"
+#include "lrc_validator_window.h"
+#include "wacup_embed.h"
 
 #ifndef CLEARTYPE_QUALITY
 #define CLEARTYPE_QUALITY 5
@@ -80,46 +85,10 @@ struct winampGeneralPurposePlugin
 #define ID_MAINWINDOW_MENU    40258
 #define ID_GENLRC_MENU        48883
 
-// Estrutura embedWindowState do SDK Winamp (build x86). Mantida completa para
-// que o WACUP possa usar os campos internos sem incompatibilidade de tamanho.
-typedef struct embedWindowState embedWindowState;
-typedef int (CALLBACK *FFCALLBACK)(embedWindowState*, INT, LPARAM);
-struct embedWindowState
-{
-    HWND me;
-    int flags;
-    RECT r;
-    void* user_ptr;
-    union
-    {
-#pragma pack(push, 1)
-        struct
-        {
-            embedWindowState* link;
-            intptr_t attached;
-            intptr_t padding1[2];
-            GUID guid;
-            FFCALLBACK callback;
-            intptr_t padding2[52];
-            intptr_t hostcount;
-            intptr_t reparenting;
-            void* wasabi_window;
-        };
-#pragma pack(pop)
-        intptr_t extra_data[64];
-    };
-};
-typedef HWND (*embedWindow_t)(embedWindowState*);
 
 // ---------------------------------------------------------------------------
 // Estado global
 // ---------------------------------------------------------------------------
-struct LyricLine
-{
-    int          ms;
-    std::wstring text;
-};
-
 static const int          kMargin      = 18;
 static const wchar_t      kClassName[] = L"WACUP_LrcLyricsWnd";
 static const std::wstring kNote        = L"\u266A";
@@ -135,7 +104,8 @@ enum
     ID_SYNC_RESET,
     ID_PREFER_EMBEDDED,
     ID_RELOAD,
-    ID_CLOSE
+    ID_CLOSE,
+    ID_MANAGER
 };
 
 static HWND      g_hwndWA = NULL;     // janela principal do WACUP
@@ -331,27 +301,6 @@ static void CreateFonts()
 // ---------------------------------------------------------------------------
 // Utilitarios de texto e arquivo
 // ---------------------------------------------------------------------------
-static bool ReadWholeFile(const std::wstring& path, std::string& out)
-{
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE) return false;
-
-    LARGE_INTEGER sz;
-    if (!GetFileSizeEx(h, &sz) || sz.QuadPart > 8 * 1024 * 1024)
-    {
-        CloseHandle(h);
-        return false;
-    }
-    out.assign((size_t)sz.QuadPart, '\0');
-    DWORD rd = 0;
-    BOOL ok = TRUE;
-    if (sz.QuadPart > 0) ok = ReadFile(h, &out[0], (DWORD)sz.QuadPart, &rd, NULL);
-    CloseHandle(h);
-    out.resize(rd);
-    return ok != 0;
-}
-
 // Leitor de arquivo com acesso por posicao (usado nas tags embutidas)
 class FileSrc
 {
@@ -420,191 +369,6 @@ static unsigned int SyncSafe(const unsigned char* p)
 {
     return ((unsigned)(p[0] & 0x7F) << 21) | ((unsigned)(p[1] & 0x7F) << 14) |
            ((unsigned)(p[2] & 0x7F) << 7)  |  (unsigned)(p[3] & 0x7F);
-}
-
-// UTF-8 (com ou sem BOM), UTF-16 (com BOM) ou ANSI
-static std::wstring DecodeText(const std::string& b)
-{
-    const unsigned char* u = (const unsigned char*)b.data();
-    size_t n = b.size();
-
-    // UTF-16 LE
-    if (n >= 2 && u[0] == 0xFF && u[1] == 0xFE)
-        return std::wstring((const wchar_t*)(u + 2), (n - 2) / 2);
-
-    // UTF-16 BE
-    if (n >= 2 && u[0] == 0xFE && u[1] == 0xFF)
-    {
-        std::wstring w((n - 2) / 2, L'\0');
-        for (size_t i = 0; i < w.size(); i++)
-            w[i] = (wchar_t)((u[2 + 2 * i] << 8) | u[3 + 2 * i]);
-        return w;
-    }
-
-    const char* p = b.data();
-    int len = (int)n;
-    if (len >= 3 && u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF) { p += 3; len -= 3; }
-    if (len <= 0) return std::wstring();
-
-    UINT  cp = CP_UTF8;
-    DWORD fl = MB_ERR_INVALID_CHARS;
-    int wl = MultiByteToWideChar(cp, fl, p, len, NULL, 0);
-    if (wl == 0)                       // nao e UTF-8 valido -> ANSI
-    {
-        cp = CP_ACP;
-        fl = 0;
-        wl = MultiByteToWideChar(cp, fl, p, len, NULL, 0);
-    }
-    std::wstring w((size_t)wl, L'\0');
-    if (wl > 0) MultiByteToWideChar(cp, fl, p, len, &w[0], wl);
-    return w;
-}
-
-static void Trim(std::wstring& s)
-{
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == L' ' || s[a] == L'\t' || s[a] == L'\r' || s[a] == L'\n' || s[a] == 0xFEFF || s[a] == 0x3000)) a++;
-    while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t' || s[b - 1] == L'\r' || s[b - 1] == L'\n' || s[b - 1] == 0x3000)) b--;
-    s = s.substr(a, b - a);
-}
-
-// ---------------------------------------------------------------------------
-// Interpretacao do .lrc (ou de qualquer texto no formato LRC)
-// ---------------------------------------------------------------------------
-// aceita mm:ss  mm:ss.x  mm:ss.xx  mm:ss.xxx  mm:ss:xx
-static bool ParseTimeTag(const wchar_t* s, size_t n, int& out)
-{
-    size_t i = 0, st = 0;
-    long mm = 0, ss = 0, frac = 0;
-    int  fd = 0;
-
-    while (i < n && s[i] >= L'0' && s[i] <= L'9') { mm = mm * 10 + (s[i] - L'0'); i++; if (i - st > 4) return false; }
-    if (i == st || i >= n || s[i] != L':') return false;
-    i++;
-    st = i;
-    while (i < n && s[i] >= L'0' && s[i] <= L'9') { ss = ss * 10 + (s[i] - L'0'); i++; if (i - st > 3) return false; }
-    if (i == st) return false;
-
-    if (i < n && (s[i] == L'.' || s[i] == L':'))
-    {
-        i++;
-        st = i;
-        while (i < n && s[i] >= L'0' && s[i] <= L'9')
-        {
-            if (fd < 3) { frac = frac * 10 + (s[i] - L'0'); fd++; }
-            i++;
-        }
-        if (i == st) return false;
-        while (fd < 3) { frac *= 10; fd++; }
-    }
-    if (i != n) return false;
-
-    out = (int)(mm * 60000 + ss * 1000 + frac);
-    return true;
-}
-
-static void ParseLrc(const std::wstring& text, std::vector<LyricLine>& out, bool& synced)
-{
-    out.clear();
-    synced = false;
-
-    int offset = 0;
-    std::vector<std::wstring> plain;
-
-    size_t pos = 0, n = text.size();
-    while (pos <= n)
-    {
-        size_t e = text.find(L'\n', pos);
-        if (e == std::wstring::npos) e = n;
-        std::wstring line = text.substr(pos, e - pos);
-        pos = e + 1;
-
-        Trim(line);
-        if (line.empty())
-        {
-            // linha em branco: separa estrofes quando o texto nao tem tempos
-            if (!plain.empty() && !plain.back().empty()) plain.push_back(std::wstring());
-            continue;
-        }
-
-        std::vector<int> times;
-        bool meta = false;
-        size_t k = 0;
-
-        while (k < line.size() && line[k] == L'[')
-        {
-            size_t c = line.find(L']', k);
-            if (c == std::wstring::npos) break;
-
-            std::wstring tag = line.substr(k + 1, c - k - 1);
-            int t = 0;
-            if (ParseTimeTag(tag.c_str(), tag.size(), t))
-            {
-                times.push_back(t);
-            }
-            else
-            {
-                if (tag.size() > 7 && _wcsnicmp(tag.c_str(), L"offset:", 7) == 0)
-                    offset = _wtoi(tag.c_str() + 7);
-                meta = true;     // [ar:..] [ti:..] [al:..] [Verso 1] etc.
-            }
-            k = c + 1;
-        }
-
-        std::wstring body = line.substr(k);
-
-        // remove tags de palavra <mm:ss.xx> (LRC estendido)
-        size_t a = 0;
-        while ((a = body.find(L'<', a)) != std::wstring::npos)
-        {
-            size_t b = body.find(L'>', a);
-            if (b == std::wstring::npos) break;
-            std::wstring inner = body.substr(a + 1, b - a - 1);
-            int tmp = 0;
-            if (ParseTimeTag(inner.c_str(), inner.size(), tmp)) body.erase(a, b - a + 1);
-            else a = b + 1;
-        }
-        Trim(body);
-
-        if (!times.empty())
-        {
-            for (size_t i = 0; i < times.size(); i++)
-            {
-                LyricLine ll;
-                ll.ms = times[i];
-                ll.text = body;
-                out.push_back(ll);
-            }
-        }
-        else if (!meta && !body.empty())
-        {
-            plain.push_back(body);
-        }
-    }
-
-    if (!out.empty())
-    {
-        for (size_t i = 0; i < out.size(); i++)
-        {
-            int v = out[i].ms - offset;      // offset positivo = letra mais cedo
-            out[i].ms = v < 0 ? 0 : v;
-        }
-        std::stable_sort(out.begin(), out.end(),
-                         [](const LyricLine& a, const LyricLine& b) { return a.ms < b.ms; });
-        synced = true;
-    }
-    else
-    {
-        while (!plain.empty() && plain.back().empty()) plain.pop_back();
-        for (size_t i = 0; i < plain.size(); i++)
-        {
-            LyricLine ll;
-            ll.ms = 0;
-            ll.text = plain[i];
-            out.push_back(ll);
-        }
-        synced = false;
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1403,6 +1167,22 @@ static void ApplyTopmost()
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
+static void RequestLyricsReload() { g_forceReload = true; }
+
+static void OpenFileManager()
+{
+    ManagerContext c;
+    c.hwndWA       = g_hwndWA;
+    c.hInst        = g_hInst;
+    c.iniPath      = &g_iniPath;
+    c.currentTrack = &g_curFile;
+    c.colorBg      = &g_cBg;
+    c.colorText    = &g_cDim;
+    c.colorCurrent = &g_cCur;
+    c.lyricsChanged = RequestLyricsReload;
+    ManagerShow(c);
+}
+
 static void ShowContextMenu(HWND h, int sx, int sy)
 {
     HMENU m = CreatePopupMenu();
@@ -1424,6 +1204,8 @@ static void ShowContextMenu(HWND h, int sx, int sy)
                 L"Preferir letra embutida na m\u00FAsica");
     AppendMenuW(m, MF_STRING, ID_RELOAD,       L"Recarregar letra");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_STRING, ID_MANAGER,      L"LRC File Manager...");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, ID_CLOSE,        L"Fechar janela");
 
     SetForegroundWindow(h);
@@ -1441,6 +1223,7 @@ static void ShowContextMenu(HWND h, int sx, int sy)
     case ID_PREFER_EMBEDDED: g_preferEmbedded = !g_preferEmbedded; g_forceReload = true; break;
     case ID_RELOAD:          g_forceReload = true; break;
     case ID_CLOSE:           PostMessage(h, WM_CLOSE, 0, 0); break;
+    case ID_MANAGER:         OpenFileManager(); return;
     default: return;
     }
     SaveSettings();
@@ -2016,7 +1799,7 @@ static void MakeDlgTemplate(WORD* buf, size_t words, DWORD style, DWORD exStyle,
     while ((*p++ = (WORD)*face++)) {}
 }
 static HWND CreateConfigPage(HWND dlg, int idx) {
-    __declspec(align(4)) WORD buf[96];
+    alignas(4) WORD buf[96];
     MakeDlgTemplate(buf, 96, DS_CONTROL|DS_SETFONT|WS_CHILD|WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, L"");
     return CreateDialogIndirectParamW(g_hInst,(LPCDLGTEMPLATEW)buf,dlg,ConfigPageProc,(LPARAM)idx);
 }
@@ -2119,7 +1902,7 @@ static void ShowConfigDialog() {
     g_pending.face=g_fontFace; g_pending.size=g_fontPt; g_pending.spacing=g_lineSpacing; g_pending.align=g_alignment;
     g_pending.bg=g_cBg; g_pending.cur=g_cCur; g_pending.dim=g_cDim;
 
-    __declspec(align(4)) WORD buf[128];
+    alignas(4) WORD buf[128];
     MakeDlgTemplate(buf, 128, DS_MODALFRAME|DS_SETFONT|WS_POPUP|WS_CAPTION|WS_SYSMENU, 0, L"Gen LRC Lyrics - Configurações");
 
     HWND owner=GetActiveWindow();
@@ -2272,6 +2055,9 @@ static void PluginConfig()
 static void PluginQuit()
 {
     g_startupPending = false;
+    ValidatorQuit();
+    EditorQuit();
+    ManagerQuit();
     SaveSettings();
     if (g_oldMainProc && g_hwndWA && IsWindow(g_hwndWA))
         SetWindowLongPtrW(g_hwndWA, GWLP_WNDPROC, (LONG_PTR)g_oldMainProc);
